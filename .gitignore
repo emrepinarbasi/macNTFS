@@ -1,0 +1,14 @@
+.build/
+.swiftpm/
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.DS_Store
+
+Resources/Components/*.dmg
+Resources/Engine/ntfs-3g
+Resources/Engine/macntfs-health
+Resources/Engine/CorrespondingSource/
+Resources/Engine/NOTICE.txt
+Resources/Engine/COPYING
