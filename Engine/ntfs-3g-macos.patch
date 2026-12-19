@@ -1,0 +1,269 @@
+--- a/include/ntfs-3g/unistr.h
++++ b/include/ntfs-3g/unistr.h
+@@ -26,12 +26,16 @@
+ #include "types.h"
+ #include "layout.h"
+ 
++/* FILE_NAME_ATTR is packed. Its UTF-16LE units may begin on any byte.
++ * Keep the type and width of ntfschar but require no extra alignment. */
++typedef ntfschar ntfs_packed_char __attribute__((aligned(1)));
++
+ extern BOOL ntfs_names_are_equal(const ntfschar *s1, size_t s1_len,
+ 		const ntfschar *s2, size_t s2_len, const IGNORE_CASE_BOOL ic,
+ 		const ntfschar *upcase, const u32 upcase_size);
+ 
+-extern int ntfs_names_full_collate(const ntfschar *name1, const u32 name1_len,
+-		const ntfschar *name2, const u32 name2_len,
++extern int ntfs_names_full_collate(const ntfs_packed_char *name1, const u32 name1_len,
++		const ntfs_packed_char *name2, const u32 name2_len,
+ 		const IGNORE_CASE_BOOL ic,
+ 		const ntfschar *upcase, const u32 upcase_len);
+ 
+@@ -44,7 +48,7 @@
+ 
+ extern ntfschar *ntfs_ucsndup(const ntfschar *s, u32 maxlen);
+ 
+-extern void ntfs_name_upcase(ntfschar *name, u32 name_len,
++extern void ntfs_name_upcase(ntfs_packed_char *name, u32 name_len,
+ 		const ntfschar *upcase, const u32 upcase_len);
+ 
+ extern void ntfs_name_locase(ntfschar *name, u32 name_len,
+--- a/libntfs-3g/attrib.c
++++ b/libntfs-3g/attrib.c
+@@ -1554,7 +1554,6 @@
+ 			 */
+ 		if (endblock < rl[0].length) {
+ 			runlist_element *xrl;
+-			int n;
+ 
+ 			/*
+ 			 * we have to split into three parts if the run
+@@ -1568,11 +1567,8 @@
+ 				}
+ 				na->unused_runs -= 2;
+ 				xrl = rl;
+-				n = 0;
+-				while (xrl->length) {
++				while (xrl->length)
+ 					xrl++;
+-					n++;
+-				}
+ 				do {
+ 					xrl[2] = *xrl;
+ 					xrl--;
+@@ -1597,11 +1593,8 @@
+ 				}
+ 				na->unused_runs--;
+ 				xrl = rl;
+-				n = 0;
+-				while (xrl->length) {
++				while (xrl->length)
+ 					xrl++;
+-					n++;
+-				}
+ 				do {
+ 					xrl[1] = *xrl;
+ 					xrl--;
+@@ -1625,7 +1618,6 @@
+ 		} else {
+ 			if (rl[1].length) {
+ 				runlist_element *xrl;
+-				int n;
+ 
+ 				/*
+ 				 * split into two parts and use the
+@@ -1636,11 +1628,8 @@
+ 				}
+ 				na->unused_runs--;
+ 				xrl = rl;
+-				n = 0;
+-				while (xrl->length) {
++				while (xrl->length)
+ 					xrl++;
+-					n++;
+-				}
+ 				do {
+ 					xrl[1] = *xrl;
+ 					xrl--;
+--- a/libntfs-3g/collate.c
++++ b/libntfs-3g/collate.c
+@@ -227,9 +227,9 @@
+ 	file_name_attr1 = (const FILE_NAME_ATTR*)data1;
+ 	file_name_attr2 = (const FILE_NAME_ATTR*)data2;
+ 	rc = ntfs_names_full_collate(
+-			(ntfschar*)&file_name_attr1->file_name,
++			file_name_attr1->file_name,
+ 			file_name_attr1->file_name_length,
+-			(ntfschar*)&file_name_attr2->file_name,
++			file_name_attr2->file_name,
+ 			file_name_attr2->file_name_length,
+ 			CASE_SENSITIVE, vol->upcase, vol->upcase_len);
+ 	ntfs_log_trace("Done, returning %i.\n", rc);
+--- a/libntfs-3g/dir.c
++++ b/libntfs-3g/dir.c
+@@ -331,7 +331,7 @@
+ 		 * know which way in the B+tree we have to go.
+ 		 */
+ 		rc = ntfs_names_full_collate(uname, uname_len,
+-				(ntfschar*)&ie->key.file_name.file_name,
++				ie->key.file_name.file_name,
+ 				ie->key.file_name.file_name_length,
+ 				case_sensitivity, vol->upcase, vol->upcase_len);
+ 		/*
+@@ -452,7 +452,7 @@
+ 		 * know which way in the B+tree we have to go.
+ 		 */
+ 		rc = ntfs_names_full_collate(uname, uname_len,
+-				(ntfschar*)&ie->key.file_name.file_name,
++				ie->key.file_name.file_name,
+ 				ie->key.file_name.file_name_length,
+ 				case_sensitivity, vol->upcase, vol->upcase_len);
+ 		/*
+--- a/libntfs-3g/ioctl.c
++++ b/libntfs-3g/ioctl.c
+@@ -408,6 +408,9 @@
+ 			range->len = trimmed;
+ 		}
+ 		break;
++#elif defined(__APPLE__)
++	/* Darwin lacks both Linux discard ioctls. Keep the unsupported
++	 * command result below and never report space as trimmed. */
+ #else
+ #warning Trimming not supported : FITRIM or BLKDISCARD not defined
+ #endif
+--- a/libntfs-3g/unistr.c
++++ b/libntfs-3g/unistr.c
+@@ -162,8 +162,8 @@
+  *   0 if the names match, or
+  *   1 if the second name collates before the first one
+  */
+-int ntfs_names_full_collate(const ntfschar *name1, const u32 name1_len,
+-		const ntfschar *name2, const u32 name2_len,
++int ntfs_names_full_collate(const ntfs_packed_char *name1, const u32 name1_len,
++		const ntfs_packed_char *name2, const u32 name2_len,
+ 		const IGNORE_CASE_BOOL ic, const ntfschar *upcase,
+ 		const u32 upcase_len)
+ {
+@@ -390,7 +390,7 @@
+  *
+  * Returns:
+  */
+-void ntfs_name_upcase(ntfschar *name, u32 name_len, const ntfschar *upcase,
++void ntfs_name_upcase(ntfs_packed_char *name, u32 name_len, const ntfschar *upcase,
+ 		const u32 upcase_len)
+ {
+ 	u32 i;
+@@ -429,7 +429,7 @@
+ void ntfs_file_value_upcase(FILE_NAME_ATTR *file_name_attr,
+ 		const ntfschar *upcase, const u32 upcase_len)
+ {
+-	ntfs_name_upcase((ntfschar*)&file_name_attr->file_name,
++	ntfs_name_upcase(file_name_attr->file_name,
+ 			file_name_attr->file_name_length, upcase, upcase_len);
+ }
+ 
+--- a/libntfs-3g/unix_io.c
++++ b/libntfs-3g/unix_io.c
+@@ -63,6 +63,9 @@
+ #include "device.h"
+ #include "logging.h"
+ #include "misc.h"
++#ifdef __APPLE__
++#include "macntfs_device_fd.h"
++#endif
+ 
+ #define DEV_FD(dev)	(*(int *)dev->d_private)
+ 
+@@ -140,7 +143,12 @@
+ 	 */ 
+ 	if (!NDevBlock(dev) && (flags & O_RDWR) == O_RDWR)
+ 		flags |= O_EXCL;
++	/* MacNTFS: duplicate an identity-checked inherited capability. */
++#ifdef __APPLE__
++	*(int*)dev->d_private = macntfs_open_device(dev->d_name, flags);
++#else
+ 	*(int*)dev->d_private = open(dev->d_name, flags);
++#endif
+ 	if (*(int*)dev->d_private == -1) {
+ 		err = errno;
+ 			/* if permission error and rw, retry read-only */
+--- a/ntfsprogs/utils.c
++++ b/ntfsprogs/utils.c
+@@ -911,20 +911,22 @@
+  */
+ void utils_dump_mem(void *buf, int start, int length, int flags)
+ {
+-	int off, i, s, e, col;
++	int off, i, s, e;
+ 	u8 *mem = buf;
+ 
+ 	s =  start                & ~15;	// round down
+ 	e = (start + length + 15) & ~15;	// round up
+ 
+ 	for (off = s; off < e; off += 16) {
+-		col = 30;
++#ifdef DEBUG
++		int col = 30;
+ 		if (flags & DM_RED)
+ 			col += 1;
+ 		if (flags & DM_GREEN)
+ 			col += 2;
+ 		if (flags & DM_BLUE)
+ 			col += 4;
++#endif
+ 		if (flags & DM_INDENT)
+ 			ntfs_log_debug("\t");
+ 		if (flags & DM_BOLD)
+--- a/src/ntfs-3g.c
++++ b/src/ntfs-3g.c
+@@ -26,6 +26,9 @@
+  */
+ 
+ #include "config.h"
++#ifdef __APPLE__
++#include "macntfs_device_fd.h"
++#endif
+ 
+ #include <fuse.h>
+ 
+@@ -2060,7 +2063,7 @@
+ {
+ 	char *name;
+ 	ntfschar *uname = NULL, *utarget = NULL;
+-	ntfs_inode *dir_ni = NULL, *ni;
++	ntfs_inode *dir_ni = NULL, *ni = NULL;
+ 	char *dir_path;
+ 	le32 securid;
+ 	char *path = NULL;
+@@ -4297,6 +4300,10 @@
+ 
+ static void setup_logging(char *parsed_options)
+ {
++#ifdef __APPLE__
++	/* MacNTFS supervises the process it spawns and must retain its PID. */
++	ctx->no_detach = TRUE;
++#else
+ 	if (!ctx->no_detach) {
+ 		if (daemon(0, ctx->debug))
+ 			ntfs_log_error("Failed to daemonize.\n");
+@@ -4308,6 +4315,7 @@
+ #endif
+ 		}
+ 	}
++#endif
+ 
+ 	ctx->seccache = (struct PERMISSIONS_CACHE*)NULL;
+ 
+@@ -4446,7 +4454,11 @@
+ #endif
+ 
+ #ifndef FUSE_INTERNAL
+-	if (getuid() && ctx->blkdev) {
++	if (getuid() && ctx->blkdev
++#ifdef __APPLE__
++	    && macntfs_device_fd(opts.device, ctx->ro ? O_RDONLY : O_RDWR) < 0
++#endif
++	) {
+ 		ntfs_log_error("%s", unpriv_fuseblk_msg);
+ 		err = NTFS_VOLUME_NO_PRIVILEGE;
+ 		goto err2;
