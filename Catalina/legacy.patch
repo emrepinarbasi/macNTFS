@@ -1,0 +1,329 @@
+diff -ur original/DiskMonitor.swift shared/DiskMonitor.swift
+--- original/DiskMonitor.swift
++++ shared/DiskMonitor.swift
+@@ -74,6 +74,7 @@
+         var capacity = (description[kDADiskDescriptionMediaSizeKey as String] as? NSNumber)?.int64Value ?? 0
+         if let path {
+             if let stats = try? MountTable.mounted(at: path) {
++                if legacyMount(stats,bsd:bsdName) { kind = "ntfs-3g" }
+                 access = stats.readOnly ? .readOnly : .readWrite
+                 available = stats.available
+                 if let cached = stats.capacity, cached > 0 { capacity = cached }
+diff -ur original/DriveApproval.swift shared/DriveApproval.swift
+--- original/DriveApproval.swift
++++ shared/DriveApproval.swift
+@@ -5,7 +5,7 @@
+ /// Opt-in for ONE external partition. No BSD name, display label, or IPC-supplied
+ /// path is accepted as a persistent approval. Recompute from Disk Arbitration at both ends.
+ public enum DriveApproval {
+-    public static let directory = "/Library/Application Support/MacNTFS/DriveApprovals"
++    public static let directory = "/Library/Application Support/MacNTFS-Catalina/DriveApprovals"
+     public static func key(description d: [String: Any], identity: String?, uid: uid_t) -> String? {
+         guard let backend = MacFUSEBackend.current,
+               d[kDADiskDescriptionDeviceInternalKey as String] as? Bool == false,
+@@ -28,9 +28,9 @@
+         let parts = identity.split(separator:":", omittingEmptySubsequences:false)
+         guard parts.count == 2, ["volume","media"].contains(String(parts[0])),
+               let uuid = UUID(uuidString:String(parts[1])), uuid.uuidString != "00000000-0000-0000-0000-000000000000",
+-              uid >= 501, size > 0, Volume.isPhysicalBus(bus), ["x86_64","arm64"].contains(arch),
+-              osMajor >= 15 else { return nil }
+-        let scope = ["MacNTFS-10","2026.9.28", MacFUSEBackend.requiredVersion,
++              uid >= 501, size > 0, Volume.isPhysicalBus(bus), arch == "x86_64",
++              (10...15).contains(osMajor) else { return nil }
++        let scope = ["MacNTFS-Catalina","2026.9.28", MacFUSEBackend.requiredVersion,
+                      backend.rawValue,arch,String(osMajor),String(uid),String(parts[0]),uuid.uuidString,String(size),bus]
+         return SHA256.hash(data:Data(scope.joined(separator:"|").utf8)).map { String(format:"%02x",$0) }.joined()
+     }
+diff -ur original/MacFUSEBackend.swift shared/MacFUSEBackend.swift
+--- original/MacFUSEBackend.swift
++++ shared/MacFUSEBackend.swift
+@@ -7,11 +7,11 @@
+     case vfs
+     case fsKit = "fskit"
+ 
+-    public static let requiredVersion = "5.5.0"
++    public static var requiredVersion: String { Driver.version ?? "4.10.2" }
+ 
+     static func select(major: Int, minor: Int, nativeIntel: Bool) -> Self? {
+-        guard major > 15 || (major == 15 && minor >= 4) else { return nil }
+-        return major == 15 && nativeIntel ? .vfs : .fsKit
++        guard nativeIntel && ((major == 10 && minor == 15) || (11...15).contains(major)) else { return nil }
++        return .vfs
+     }
+ 
+     public static var current: Self? {
+diff -ur original/MacFUSEInstaller.swift shared/MacFUSEInstaller.swift
+--- original/MacFUSEInstaller.swift
++++ shared/MacFUSEInstaller.swift
+@@ -5,10 +5,10 @@
+ /// This code runs in the desktop process, never in the privileged helper.
+ public enum MacFUSEInstaller {
+     public enum Failure: Error { case download, verification, image, package }
+-    public static let release = URL(string: "https://github.com/macfuse/macfuse/releases/tag/macfuse-5.5.0")!
+-    public static let download = URL(string: "https://github.com/macfuse/macfuse/releases/download/macfuse-5.5.0/macfuse-5.5.0.dmg")!
+-    static let imageDigest = "92c21ef2db4199bcf5bddc8e6efb57b23ecb9715f74ab38cba2c77ab226d3830"
+-    static let packageDigest = "5acf9e30bab227707de8d15eb28472a0cc9ed45709846b3e067d283294dc7f9e"
++    public static let release = URL(string: "https://github.com/macfuse/macfuse/releases/tag/macfuse-4.10.2")!
++    public static let download = URL(string: "https://github.com/macfuse/macfuse/releases/download/macfuse-4.10.2/macfuse-4.10.2.dmg")!
++    static let imageDigest = "fcca8ec48742288dccdd36db65bb92c4fe4bc23c2c7c5b76aa0ac68e06aebe88"
++    static let packageDigest = "fc59cd4636447368d5210ab04d183ef70443b3968b99ea4bc02e69e50ba80bc9"
+ 
+     static func check(_ file: URL, size: Int, digest: String) throws {
+         let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+@@ -37,11 +37,11 @@
+     }
+ 
+     public static var embeddedImage: URL? {
+-        Bundle.main.url(forResource:"macfuse-5.5.0", withExtension:"dmg", subdirectory:"Components")
++        Bundle.main.url(forResource:"macfuse-4.10.2", withExtension:"dmg", subdirectory:"Components")
+     }
+ 
+     // No fallback to a different build or to a package found on another volume.
+-    public static func prepare() async throws -> URL {
++    public static func prepare() throws -> URL {
+         guard let file = embeddedImage else { throw Failure.image }
+         return try stage(file)
+     }
+@@ -51,7 +51,7 @@
+         let fm = FileManager.default
+         let directory = fm.temporaryDirectory.appendingPathComponent("MacNTFS-" + UUID().uuidString, isDirectory: true)
+         try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+-        let image = directory.appendingPathComponent("macfuse-5.5.0.dmg")
++        let image = directory.appendingPathComponent("macfuse-4.10.2.dmg")
+         let point = directory.appendingPathComponent("Image", isDirectory: true)
+         let package = directory.appendingPathComponent("Install macFUSE.pkg")
+         var attached = false, complete = false
+@@ -66,15 +66,15 @@
+             _ = rmdir(directory.path)
+         }
+         try fm.copyItem(at: input, to: image)
+-        try check(image, size: 22_946_514, digest: imageDigest)
++        try check(image, size: 6_476_618, digest: imageDigest)
+         try run("/usr/bin/codesign", ["--verify","--strict",
+-            "-R=anchor apple generic and certificate leaf[subject.OU] = \"3T5GSNBU6W\" and identifier \"macfuse-5\"",
++            "-R=anchor apple generic and certificate leaf[subject.OU] = \"3T5GSNBU6W\" and identifier \"macfuse-4\"",
+             image.path], failure: .verification)
+         try fm.createDirectory(at: point, withIntermediateDirectories: false)
+         try run("/usr/bin/hdiutil", ["attach","-readonly","-nobrowse","-noautoopen","-mountpoint",point.path,image.path], failure: .image)
+         attached = true
+         try fm.copyItem(at: point.appendingPathComponent(package.lastPathComponent), to: package)
+-        try check(package, size: 21_572_866, digest: packageDigest)
++        try check(package, size: 4_897_232, digest: packageDigest)
+         let signature = try run("/usr/sbin/pkgutil", ["--check-signature",package.path], failure: .package)
+         guard signature.contains("Developer ID Installer: Benjamin Fleischer (3T5GSNBU6W)") else { throw Failure.package }
+         try run("/usr/bin/hdiutil", ["detach",point.path], failure: .image)
+diff -ur original/MediaIdentity.swift shared/MediaIdentity.swift
+--- original/MediaIdentity.swift
++++ shared/MediaIdentity.swift
+@@ -5,8 +5,8 @@
+     /// A kernel IOMedia instance changes on reattach even if UUID and BSD name
+     /// are reused. Matching looks up the current service, not a cached DADisk.
+     public static func registryID(for bsd: String) throws -> UInt64 {
+-        guard Volume.isValidPartition(bsd), let matching = IOBSDNameMatching(kIOMainPortDefault, 0, bsd) else { throw MountFailure.identityChanged }
+-        let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
++        guard Volume.isValidPartition(bsd), let matching = IOBSDNameMatching(mach_port_t(0), 0, bsd) else { throw MountFailure.identityChanged }
++        let service = IOServiceGetMatchingService(mach_port_t(0), matching)
+         guard service != 0 else { throw MountFailure.identityChanged }
+         defer { IOObjectRelease(service) }
+         var id: UInt64 = 0
+diff -ur original/MountHelperProtocol.swift shared/MountHelperProtocol.swift
+--- original/MountHelperProtocol.swift
++++ shared/MountHelperProtocol.swift
+@@ -5,9 +5,9 @@
+ #endif
+ 
+ public enum HelperConnection {
+-    public static let serviceName = "org.macntfs.MountHelper"
+-    public static let appIdentifier = "org.macntfs.MacNTFS"
+-    public static let daemonPlist = "org.macntfs.MountHelper.plist"
++    public static let serviceName = "org.macntfs.Catalina.MountHelper"
++    public static let appIdentifier = "org.macntfs.MacNTFS.Catalina"
++    public static let daemonPlist = "org.macntfs.Catalina.MountHelper.plist"
+ 
+     public static func ownTeam() -> String? {
+         var code: SecCode?
+@@ -28,35 +28,4 @@
+     public static func requirement(identifier: String, team: String) -> String {
+         "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\""
+     }
+-}
+-
+-@objc public protocol MountHelperProtocol {
+-    /// Bounded Codable commands contain a device name, stable identity and operation UUID.
+-    func status(reply: @escaping (Data) -> Void)
+-    func mount(_ request: Data, reply: @escaping (Data) -> Void)
+-    func unmountOwned(_ request: Data, reply: @escaping (Data) -> Void)
+-    func cancel(_ operationID: String, reply: @escaping () -> Void)
+-}
+-
+-public struct MountCommand: Codable, Sendable {
+-    public let operationID: UUID
+-    public let request: MountRequest
+-    public init(operationID: UUID = UUID(), request: MountRequest) {
+-        self.operationID = operationID; self.request = request
+-    }
+-}
+-
+-/// Reverse calls use the same mutually authenticated connection. FileHandle
+-/// transfers the already-open capability via XPC, never a path-opening command.
+-@objc public protocol UserEngineProtocol {
+-    func launch(_ request: Data, device: FileHandle, mountPoint: String, reply: @escaping (Data) -> Void)
+-    func running(_ identity: String, reply: @escaping (Data) -> Void)
+-    func stopUnmounted(_ identity: String, reply: @escaping (Data) -> Void)
+-}
+-
+-public struct UserEngineReply: Codable, Sendable {
+-    public let running: Bool
+-    public let succeeded: Bool
+-    public let pid: Int32?
+-    public init(running: Bool, succeeded: Bool, pid: Int32? = nil) { self.running = running; self.succeeded = succeeded; self.pid = pid }
+ }
+diff -ur original/PartitionControl.swift shared/PartitionControl.swift
+--- original/PartitionControl.swift
++++ shared/PartitionControl.swift
+@@ -14,7 +14,7 @@
+             from:data.output,format:nil) as? [String:Any] else { throw MountFailure.identityChanged }
+         return dict
+     }
+-    static func perform(_ volume: Volume) async throws {
++    static func perform(_ volume: Volume) throws {
+         guard let action = volume.partitionAction, let id = volume.mediaRegistryID,
+               let whole = Volume.wholeDiskBSDName(volume.bsdName),
+               let stores = try info("/")["APFSPhysicalStores"] as? [[String:Any]],
+@@ -22,14 +22,14 @@
+         else { throw MountFailure.unsafeDevice }
+         let bsd = volume.bsdName, source = "/dev/"+bsd
+         func match() throws {
+-            try Task.checkCancellation()
+             guard try MediaIdentity.registryID(for:bsd) == id else { throw MountFailure.identityChanged }
+         }
+         try match()
+         let d = try info(source)
++        let ours = try MountTable.read().contains { $0.point == volume.mountPath && legacyMount($0,bsd:bsd) }
+         guard d["DeviceIdentifier"] as? String == bsd, d["DeviceNode"] as? String == source,
+               d["ParentWholeDisk"] as? String == whole, d["WholeDisk"] as? Bool == false,
+-              d["Internal"] as? Bool == volume.isInternal, d["FilesystemType"] as? String == "ntfs",
++              d["Internal"] as? Bool == volume.isInternal, (d["FilesystemType"] as? String == "ntfs" || (action == .disconnect && ours)),
+               Volume.isPhysicalBus(d["BusProtocol"] as? String ?? ""),
+               (d["MountPoint"] as? String ?? "") == (volume.mountPath ?? ""),
+               let session = DASessionCreate(nil), let disk = DADiskCreateFromBSDName(nil,session,bsd),
+@@ -49,7 +49,7 @@
+             guard mounts.count == 1, let mounted = mounts.first, mounted.source == source,
+                   mounted.point == volume.mountPath, mounted.point.hasPrefix("/Volumes/"),
+                   mounted.readOnly == (volume.access == .readOnly),
+-                  mounted.kind == "ntfs" || mounted.kind == "macfuse" else { throw MountFailure.foreignDriver }
++                  mounted.kind == "ntfs" || legacyMount(mounted,bsd:bsd) else { throw MountFailure.foreignDriver }
+             try match()
+             let result = try mounted.kind == "macfuse"
+                 ? ProcessRunner.run(URL(fileURLWithPath:"/sbin/umount"), [mounted.point])
+@@ -59,7 +59,7 @@
+             for _ in 0..<80 {
+                 try match()
+                 if !DADiskIsClaimed(disk) { break }
+-                try await Task.sleep(nanoseconds:250_000_000)
++                usleep(250_000)
+             }
+             try match()
+             guard try MountTable.read().allSatisfy({$0.source != source && $0.point != mounted.point}) else {
+diff -ur original/ProcessRunner.swift shared/ProcessRunner.swift
+--- original/ProcessRunner.swift
++++ shared/ProcessRunner.swift
+@@ -28,7 +28,7 @@
+             throw CocoaError(.userCancelled)
+         }
+         try output.seek(toOffset: 0)
+-        let bytes = try output.read(upToCount: 65537) ?? Data()
++        let bytes = output.readData(ofLength: 65537)
+         guard bytes.count <= 65536 else { throw CocoaError(.fileReadTooLarge) }
+         return Result(status: process.terminationStatus, output: bytes)
+     }
+diff -ur original/SetupActions.swift shared/SetupActions.swift
+--- original/SetupActions.swift
++++ shared/SetupActions.swift
+@@ -16,10 +16,10 @@
+         guard MacFUSEInstaller.embeddedImage != nil else { return false }
+         let root = Bundle.main.bundleURL.appendingPathComponent("Contents")
+         return ["Resources/Engine/ntfs-3g", "Resources/Engine/macntfs-health",
+-                "Library/HelperTools/org.macntfs.MountHelper"].allSatisfy {
++                "Library/HelperTools/org.macntfs.Catalina.MountHelper"].allSatisfy {
+             fm.isExecutableFile(atPath:root.appendingPathComponent($0).path)
+         } && ["Resources/Components/macFUSE-License.rtf", "Resources/Engine/validation.json",
+-              "Library/LaunchDaemons/org.macntfs.MountHelper.plist"].allSatisfy {
++              "Library/LaunchDaemons/org.macntfs.Catalina.MountHelper.plist"].allSatisfy {
+             fm.isReadableFile(atPath:root.appendingPathComponent($0).path)
+         }
+     }
+@@ -49,26 +49,6 @@
+         return true
+     }
+ 
+-    static func loadVFS() throws {
+-        let executable = URL(fileURLWithPath: "/Library/Filesystems/macfuse.fs/Contents/Resources/macfuse.app/Contents/MacOS/macfuse")
+-        guard MacFUSEBackend.current == .vfs, protectedPath(executable),
+-              MacFUSEBackend.loadedVFSVersion == nil else { throw MountFailure.backendUnavailable }
+-        func run(_ path: String, _ arguments: [String]) throws {
+-            let process = Process()
+-            process.executableURL = URL(fileURLWithPath: path)
+-            process.arguments = arguments
+-            process.environment = ["PATH":"/usr/bin:/bin:/usr/sbin:/sbin"]
+-            process.standardOutput = FileHandle.nullDevice
+-            process.standardError = FileHandle.nullDevice
+-            try process.run()
+-            process.waitUntilExit()
+-            guard process.terminationStatus == 0 else { throw MountFailure.backendUnavailable }
+-        }
+-        try run("/usr/bin/codesign", ["--verify","--strict","--all-architectures",
+-            "-R=anchor apple generic and certificate leaf[subject.OU] = \"3T5GSNBU6W\" and identifier \"io.macfuse.app\"",executable.path])
+-        try run(executable.path, ["kernel-extension","--output","json","load"])
+-    }
+-
+     /// One explicit admin approval per partition and user. The helper recomputes
+     /// the fixed filename itself. It never consumes a user-supplied path or script.
+     static func setApproval(key: String, enabled: Bool) throws {
+@@ -79,7 +59,7 @@
+         set -eu
+         export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+         umask 022
+-        base='/Library/Application Support/MacNTFS'
++        base='/Library/Application Support/MacNTFS-Catalina'
+         dir="$base/DriveApprovals"
+         test -d "$base" && test ! -L "$base" && test "$(stat -f %u "$base")" = 0 || exit 10
+         test "$#" = 3 && test "$(/usr/bin/printf '%s' "$1" | wc -c | tr -d ' ')" = 64 || exit 11
+@@ -111,8 +91,8 @@
+         let proc = Process()
+         proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+         proc.arguments = ["-e",script,command,key,enabled ? "allow" : "revoke",String(geteuid()),
+-                          enabled ? "MacNTFS • Enable automatic NTFS writing for this partition" :
+-                                    "MacNTFS • Revoke automatic NTFS writing for this partition"]
++                          enabled ? "MacNTFS • Bu bölümde otomatik NTFS yazmayı aç" :
++                                    "MacNTFS • Bu bölümde otomatik NTFS yazmayı kapat"]
+         try proc.run()
+         proc.waitUntilExit()
+         guard proc.terminationStatus == 0, DriveApproval.granted(key) == enabled else { throw MountFailure.systemError }
+@@ -133,7 +113,7 @@
+         export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+         umask 022
+         parent='/Library/Application Support'
+-        dest="$parent/MacNTFS"
++        dest="$parent/MacNTFS-Catalina"
+         test ! -e "$dest" && test ! -L "$dest" || exit 11
+         test ! -L "$parent" && test "$(stat -f %u "$parent")" = 0 || exit 12
+         tmp=$(mktemp -d "$parent/.MacNTFS.XXXXXXXX")
+@@ -148,14 +128,14 @@
+         test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = "$3"
+         mkdir -m 0755 "$dest"
+         mv "$app" "$dest/MacNTFS.app"
+-        if test ! -e /Applications/MacNTFS.app && test ! -L /Applications/MacNTFS.app; then
+-            ln -s "$dest/MacNTFS.app" /Applications/MacNTFS.app
++        if test ! -e "/Applications/MacNTFS Catalina.app" && test ! -L "/Applications/MacNTFS Catalina.app"; then
++            ln -s "$dest/MacNTFS.app" "/Applications/MacNTFS Catalina.app"
+         fi
+         """#
+         let script = """
+         on run args
+             set cmd to "/bin/sh -c " & quoted form of (item 1 of args) & " MacNTFS " & quoted form of (item 2 of args) & " " & quoted form of (item 3 of args) & " " & quoted form of (item 4 of args)
+-            do shell script cmd with administrator privileges with prompt "MacNTFS • /Library/Application Support/MacNTFS"
++            do shell script cmd with administrator privileges with prompt "MacNTFS • /Library/Application Support/MacNTFS-Catalina"
+         end run
+         """
+         let process = Process()
