@@ -2,7 +2,7 @@ import Foundation
 
 /// Ordered setup instructions for the desktop. A UI state is never mount authority.
 public enum WriteSetup: String, Codable, Sendable {
-    case unsupported, driverMissing, driverMismatch, vfsApproval, fsKitApproval
+    case unsupported, driverMissing, driverMismatch, vfsApproval, fsKitApproval, bootRegistration
     case signingRequired, protectedInstall, authorizeHelper, approveHelper
     case loginRegistration, loginApproval, missingComponents
     case checking, validationRequired, blocked, ready
@@ -12,7 +12,7 @@ public enum WriteSetup: String, Codable, Sendable {
         switch self {
         case .unsupported, .signingRequired, .missingComponents, .protectedInstall: return 1
         case .loginRegistration, .loginApproval: return 2
-        case .driverMissing, .driverMismatch, .vfsApproval, .fsKitApproval: return 3
+        case .driverMissing, .driverMismatch, .vfsApproval, .fsKitApproval, .bootRegistration: return 3
         case .authorizeHelper, .approveHelper, .checking, .blocked: return 4
         case .ready, .validationRequired: return 5
         }
@@ -40,7 +40,7 @@ public enum WriteSetup: String, Codable, Sendable {
     public static func evaluate(backend: MacFUSEBackend?, version: String?, active: Bool,
                                 signed: Bool, protected: Bool, registered: Bool, pending: Bool,
                                 reply: MountOutcome?, completeBundle: Bool = true, loginEnabled: Bool = true,
-                                loginPending: Bool = false) -> Self {
+                                loginPending: Bool = false, bootRegistered: Bool = false) -> Self {
         guard let backend else { return .unsupported }
         guard signed else { return .signingRequired }
         guard completeBundle else { return .missingComponents }
@@ -50,6 +50,7 @@ public enum WriteSetup: String, Codable, Sendable {
         guard let version else { return .driverMissing }
         guard version == MacFUSEBackend.requiredVersion else { return .driverMismatch }
         guard active else { return backend == .vfs ? .vfsApproval : .fsKitApproval }
+        if backend == .vfs && !bootRegistered { return .bootRegistration }
         if pending { return .approveHelper }
         guard registered else { return .authorizeHelper }
         guard let reply else { return .checking }
