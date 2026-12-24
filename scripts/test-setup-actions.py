@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory(prefix="MacNTFS Setup ' ") as temp:
     root.rmdir()
     print("PASS single selection, replacement, stale revocation, invalid UID/key, revocation and symlink refusal")
     if len(sys.argv) == 2:
-        # Test a supplied signed Build 10. Substitute ownership and both destinations only.
+        # Test a supplied signed Build 12. Substitute ownership and both destinations only.
         app = Path(sys.argv[1]).resolve(strict=True)
         install = install.replace("'/Library/Application Support'", shlex.quote(str(directory)))
         install = install.replace("/Applications/MacNTFS.app", shlex.quote(str(directory / "shortcut")))
@@ -63,8 +63,8 @@ with tempfile.TemporaryDirectory(prefix="MacNTFS Setup ' ") as temp:
                'and identifier "org.macntfs.MacNTFS" and certificate leaf[subject.OU] = "8L6466N7PQ"')
         run(install, app, req, "9", ok=False)
         assert not root.exists()
-        run(install, app, req, "10")
+        run(install, app, req, "12")
         assert (directory / "shortcut").is_symlink()
         assert (directory / "shortcut").samefile(root / "MacNTFS.app")
-        run(install, app, req, "10", ok=False)
+        run(install, app, req, "12", ok=False)
         print("PASS signed bundle staging, wrong build rejected, shortcut and no overwrite")
