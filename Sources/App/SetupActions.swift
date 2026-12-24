@@ -166,3 +166,133 @@ enum SetupActions {
         guard process.terminationStatus == 0 else { throw MountFailure.systemError }
     }
 }
+
+#if arch(x86_64)
+import Foundation
+import Darwin
+
+/// A single, unprivileged load request at system boot. No device paths,
+/// mounts, credentials, persistent process, or changes to OS driver policy.
+enum FUSEStartup {
+    static let label = "org.macntfs.FUSEStartup"
+    static let destination = "/Library/LaunchDaemons/" + label + ".plist"
+    static let boot = #"""
+    set -eu
+    export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+    test "$(/usr/bin/id -u)" -ge 501 || exit 77
+    test "$(/usr/bin/uname -m)" = x86_64 || exit 0
+    test "$(/usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null || true)" != 1 || exit 0
+    os=$(/usr/bin/sw_vers -productVersion)
+    case "$os" in 10.15|10.15.*|11.*|12.*|13.*|14.*|15.*) ;; *) exit 0;; esac
+    fs=/Library/Filesystems/macfuse.fs
+    test -d "$fs" || exit 0
+    version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$fs/Contents/Info.plist")
+    loaded() { /usr/sbin/sysctl -n vfs.generic.macfuse.version.number 2>/dev/null || true; }
+    current=$(loaded)
+    test "$current" != "$version" || exit 0
+    test -z "$current" || exit 78
+    verify() {
+        /usr/bin/codesign --verify --strict --all-architectures \
+          "-R=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and identifier \"$2\" and certificate leaf[subject.OU] = \"$3\"" "$1"
+    }
+    standard='/Library/Application Support/MacNTFS/MacNTFS.app'
+    legacy='/Library/Application Support/MacNTFS-Catalina/MacNTFS.app'
+    if test "$version" = 5.5.0 && test -d "$standard" && test "$(printf %s "$os" | /usr/bin/cut -d. -f1)" = 15; then
+        verify "$standard" org.macntfs.MacNTFS 8L6466N7PQ
+    elif test -d "$legacy"; then
+        verify "$legacy" org.macntfs.MacNTFS.Catalina 8L6466N7PQ
+    else
+        exit 0
+    fi
+    verify "$fs" io.macfuse.filesystems.fs.macfuse 3T5GSNBU6W
+    case "$version" in
+        5.5.0)
+            cli="$fs/Contents/Resources/macfuse.app/Contents/MacOS/macfuse"
+            verify "$cli" io.macfuse.app 3T5GSNBU6W
+            verify /Library/PrivilegedHelperTools/io.macfuse.app.launchservice.daemon io.macfuse.app.launchservice.daemon 3T5GSNBU6W
+            "$cli" kernel-extension --output json load ;;
+        4.10.2)
+            cli="$fs/Contents/Resources/load_macfuse"
+            verify "$cli" load_macfuse 3T5GSNBU6W
+            "$cli" ;;
+        *) exit 78 ;;
+    esac
+    for n in 1 2 3 4 5; do
+        test "$(loaded)" != "$version" || exit 0
+        /bin/sleep 1
+    done
+    exit 69
+    """#
+    static func job(user: String) -> [String:Any] {
+        ["Label":label, "ProgramArguments":["/bin/sh","-c",boot],
+         "RunAtLoad":true, "UserName":user, "GroupName":"staff",
+         "AssociatedBundleIdentifiers":["org.macntfs.MacNTFS","org.macntfs.MacNTFS.Catalina"]]
+    }
+    static func matches(_ data: Data) -> Bool {
+        guard let item = try? PropertyListSerialization.propertyList(from:data,format:nil) as? NSDictionary,
+              let user = item["UserName"] as? String, let account = getpwnam(user),
+              account.pointee.pw_uid >= 501, account.pointee.pw_uid < 0x7fffffff else { return false }
+        return item.isEqual(to:job(user:user))
+    }
+    static var registered: Bool {
+        var s = stat()
+        guard lstat(destination,&s) == 0, s.st_mode & S_IFMT == S_IFREG,
+              s.st_uid == 0, s.st_gid == 0, s.st_nlink == 1, s.st_mode & 0o022 == 0,
+              s.st_size < 32768, let bytes = try? Data(contentsOf:URL(fileURLWithPath:destination)),
+              matches(bytes) else { return false }
+        let check = Process()
+        check.executableURL = URL(fileURLWithPath:"/bin/launchctl")
+        check.arguments = ["print","system/" + label]
+        check.standardOutput = FileHandle.nullDevice
+        check.standardError = FileHandle.nullDevice
+        do { try check.run(); check.waitUntilExit() } catch { return false }
+        return check.terminationStatus == 0
+    }
+
+    static let installCommand = #"""
+    set -eu
+    export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+    umask 022
+    folder=/Library/LaunchDaemons
+    target="$folder/org.macntfs.FUSEStartup.plist"
+    test ! -L "$folder" && test "$(stat -f '%u:%Lp' "$folder")" = 0:755 || exit 10
+    test ! -L "$target" && test ! -e "$target" || exit 11
+    temp=$(mktemp "$folder/.macntfs-boot.XXXXXXXX")
+    trap 'rm -f "$temp"' EXIT
+    printf '%s' "$1" | /usr/bin/base64 -D > "$temp"
+    /usr/bin/plutil -lint "$temp" >/dev/null
+    chown root:wheel "$temp"
+    chmod 0644 "$temp"
+    ln "$temp" "$target"
+    if ! /bin/launchctl bootstrap system "$target"; then
+        if [ "$target" -ef "$temp" ]; then rm "$target"; fi
+        exit 12
+    fi
+    """#
+    static func register() throws {
+        guard getuid() == geteuid(), getuid() >= 501, let user = getpwuid(getuid()) else { throw CocoaError(.fileWriteNoPermission) }
+        if registered { return }
+        let data = try PropertyListSerialization.data(fromPropertyList:job(user:String(cString:user.pointee.pw_name)),format:.xml,options:0)
+        guard matches(data) else { throw CocoaError(.fileReadCorruptFile) }
+        let authorization = #"""
+        on run args
+            set cmd to "/bin/sh -c " & quoted form of (item 1 of args) & " MacNTFS " & quoted form of (item 2 of args)
+            do shell script cmd with administrator privileges with prompt "MacNTFS • Onaylı macFUSE sürücüsünü her açılışta hazırlayan tek seferlik sistem görevini kurun."
+        end run
+        """#
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath:"/usr/bin/osascript")
+        p.arguments = ["-e",authorization,installCommand,data.base64EncodedString()]
+        try p.run()
+        p.waitUntilExit()
+        guard p.terminationStatus == 0, registered else { throw CocoaError(.fileWriteNoPermission) }
+    }
+}
+
+#else
+// FSKit uses the system extension state. No VFS boot job on Apple Silicon.
+enum FUSEStartup {
+    static var registered: Bool { false }
+    static func register() throws { throw MountFailure.backendUnavailable }
+}
+#endif

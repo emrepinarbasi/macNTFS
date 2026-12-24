@@ -33,6 +33,11 @@ struct SetupView: View {
                     t("Paketle gelen imzalı macFUSE kurucusunu açın. Lisansı inceleyip macOS Yükleyici’de kurulumu onaylayın. Başka bir sürüm yüklüyse değişiklik diğer uygulamaları da etkileyebilir.",
                       "Open the bundled signed installer. Review the license and approve installation in macOS Installer. Replacing another version may affect other apps."),
                     t("macFUSE’u Kur", "Install macFUSE"))
+        case .bootRegistration:
+            return (t("macFUSE’u açılışta hazırla", "Prepare macFUSE at startup"),
+                    t("Bir kez yönetici onayı verin. Her açılışta sistem görevi onaylı sürücüyü normal kullanıcı yetkileriyle yükler ve kapanır. Disk erişim izinleri değişmez.",
+                      "Approve once as administrator. A one-shot startup job loads the approved driver as a regular user. Drive permissions stay unchanged."),
+                    t("Başlangıç görevini kur", "Install startup job"))
         case .vfsApproval:
             return (t("Sürücü onayı gerekli", "Allow the system driver"),
                     t("Yalnızca Benjamin Fleischer’ın macFUSE sürücüsüne izin verin. İstenirse Gizlilik ve Güvenlik’te onaylayıp Mac’i yeniden başlatın.",

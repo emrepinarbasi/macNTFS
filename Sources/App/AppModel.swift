@@ -89,6 +89,8 @@ struct DiagnosticReport: Codable {
     private let logger = Logger(subsystem: "org.macntfs.MacNTFS", category: "disks")
     private var timer: Timer?
     private var setupTimer: Timer?
+    private var startupChecked = false
+    private var bootRegistrationVerified = false
     private var packageInUse: URL?
     private var isDiagnostic: Bool { CommandLine.arguments.contains("--diagnostics") }
     // Honor a deliberate post-install opt-out only for this exact installed bundle.
@@ -229,9 +231,29 @@ struct DiagnosticReport: Codable {
             let backend = MacFUSEBackend.current
             let version = components.first { $0.name == "macFUSE" }?.version
             var active = false
+            let installed = SetupActions.installed && self.helper.signed
+            let firstProbe = installed && !self.isDiagnostic && !self.startupChecked
             if #available(macOS 15.4, *), version == MacFUSEBackend.requiredVersion, let backend {
+                if backend == .vfs && installed && !self.bootRegistrationVerified {
+                    self.bootRegistrationVerified = await Task.detached { FUSEStartup.registered }.value
+                }
                 active = (try? await backend.availableToUser()) == true
+                // At login macOS can still be starting FSKit or the approved Intel driver.
+                // Wait before presenting setup. Never load a kext on the FSKit path.
+                if firstProbe && !active && (self.helperInstalled || self.bootRegistrationVerified) {
+                    let reload = backend == .vfs && self.bootRegistrationVerified
+                    for i in 0..<(reload ? 12 : 20) {
+                        if Task.isCancelled { return }
+                        if i == 3 && reload && MacFUSEBackend.loadedVFSVersion == nil {
+                            try? await Task.detached { try SetupActions.loadVFS() }.value
+                        }
+                        try? await Task.sleep(nanoseconds:500_000_000)
+                        if (try? await backend.availableToUser()) == true { active = true; break }
+                    }
+                }
             }
+            guard self.backendProbe == probe, !Task.isCancelled else { return }
+            self.startupChecked = true
             let status = active && (loginEnabled || optedOut) && !loginRequiresApproval ? await helper.status() : MountOutcome(.blocked, failure: .backendUnavailable)
             await MainActor.run {
                 guard self.backendProbe == probe, self.schedule.powerGeneration == power, !self.schedule.sleeping else { return }
@@ -243,7 +265,8 @@ struct DiagnosticReport: Codable {
                                                pending: self.helper.needsApproval, reply: status,
                                                completeBundle: SetupActions.componentsPresent,
                                                loginEnabled: self.loginEnabled || self.optedOut,
-                                               loginPending: self.loginRequiresApproval)
+                                               loginPending: self.loginRequiresApproval,
+                                               bootRegistered: self.bootRegistrationVerified)
                 let changed = step != self.setup
                 if step != self.setup { self.setupMessage = nil }
                 self.setup = step
@@ -358,6 +381,14 @@ struct DiagnosticReport: Codable {
                     guard self.setup == step, loginEnabled || optedOut, !loginRequiresApproval else { discardInstaller(); return }
                     guard NSWorkspace.shared.open(pkg) else { throw MacFUSEInstaller.Failure.package }
                     setupMessage = text("Yükleyici’de işlemi tamamlayıp tekrar denetleyin.", "Finish in Installer, then check again.")
+                case .bootRegistration:
+                    guard SetupActions.installed, helper.signed, MacFUSEBackend.current == .vfs,
+                          MacFUSEBackend.loadedVFSVersion == MacFUSEBackend.requiredVersion else { return }
+                    try await Task.detached {
+                        try SetupActions.verifyDestination()
+                        try FUSEStartup.register()
+                    }.value
+                    bootRegistrationVerified = true
                 case .vfsApproval:
                     try await Task.detached { try SetupActions.loadVFS() }.value
                 case .fsKitApproval, .approveHelper, .loginApproval:
@@ -387,6 +418,9 @@ struct DiagnosticReport: Codable {
                 case .driverMissing, .driverMismatch:
                     discardInstaller()
                     setupMessage = text("Paket doğrulanamadı veya açılamadı. Kurulum durdu.", "The installer could not be verified or opened. Setup is paused.")
+                case .bootRegistration:
+                    setupMessage = text("Başlangıç görevi kurulamadı. Arka plan iznini denetleyin.", "Check background permission for the startup job.")
+                    if #available(macOS 13.0, *) { openLoginSettings() }
                 case .vfsApproval:
                     openSecuritySettings()
                     setupMessage = text("Gizlilik ve Güvenlik’te Benjamin Fleischer için onayı denetleyin. macOS yeniden başlatma isteyebilir.", "Check approval for Benjamin Fleischer under Privacy & Security. macOS may require a restart.")
