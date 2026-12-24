@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory() as folder:
     (tmp/"background.swift").write_text(bg)
     s = (source/"build.py").read_text()
     s = s.replace("org.macntfs.MacNTFS","org.macntfs.MacNTFS.Catalina").replace("org.macntfs.MountHelper","org.macntfs.Catalina.MountHelper")
-    s = s.replace("'1.0','10'","'1.0','11'").replace("5.5.0","4.10.2").replace('identifier "macfuse-5"', 'identifier "macfuse-4"')
+    s = s.replace("5.5.0","4.10.2").replace('identifier "macfuse-5"', 'identifier "macfuse-4"')
     s = s.replace("92c21ef2db4199bcf5bddc8e6efb57b23ecb9715f74ab38cba2c77ab226d3830","fcca8ec48742288dccdd36db65bb92c4fe4bc23c2c7c5b76aa0ac68e06aebe88")
     s = s.replace("['Apple Silicon','Universal']","['Catalina']")
     s = s.replace("({'arm64'} if platform=='Apple Silicon' else {'arm64','x86_64'})","{'x86_64'}")

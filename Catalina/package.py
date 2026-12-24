@@ -44,7 +44,7 @@ xcode = call("xcodebuild","-version").splitlines()
 parts = [int(t) for t in xcode[0].split()[1].split(".")]+[0,0]
 build = call("xcrun","--show-sdk-build-version")
 info.update(CFBundleIdentifier=appID,CFBundleExecutable="MacNTFS",CFBundleName="MacNTFS Catalina",
-            CFBundleDisplayName="MacNTFS Catalina", CFBundleVersion="11",
+            CFBundleDisplayName="MacNTFS Catalina", CFBundleVersion="12",
             LSMinimumSystemVersion="10.15",CFBundleSupportedPlatforms=["MacOSX"],
             BuildMachineOSBuild=call("sw_vers","-buildVersion"),DTPlatformName="macosx",
             DTCompiler="com.apple.compilers.llvm.clang.1_0",DTPlatformBuild=build,

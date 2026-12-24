@@ -91,17 +91,19 @@ enum Setup {
         case login = "Oturum açıldığında çalıştır"
         case driver = "macFUSE 4.10.2 kurucusunu aç"
         case verify = "macFUSE’u doğrula ve etkinleştir"
+        case boot = "Başlangıç görevini kur"
         case daemon = "Yazma hizmetini kur ve doğrula"
         case finish = "Kurulumu tamamla"
         case ready = "Hazır"
     }
     static func next(supported: Bool, installed: Bool, consent: Bool, driver: Bool,
-                     loaded: Bool, helper: Bool, completed: Bool) -> Step {
+                     loaded: Bool, helper: Bool, completed: Bool, boot: Bool = false) -> Step {
         if !supported { return .unsupported }
         if !installed { return .install }
         if !consent { return .login }
         if !driver { return .driver }
         if !loaded { return .verify }
+        if !boot { return .boot }
         if !helper { return .daemon }
         return completed ? .ready : .finish
     }
@@ -111,10 +113,10 @@ enum Setup {
         guard SetupActions.installed else { return .install }
         return next(supported:true,installed:true,consent:completed || loginOn,
                     driver:FileManager.default.fileExists(atPath:Driver.folder),
-                    loaded:Driver.ready,helper:running,completed:completed)
+                    loaded:Driver.ready,helper:running,completed:completed,boot:FUSEStartup.registered)
     }
     static func finish() throws {
-        guard SetupActions.installed, SetupActions.componentsPresent, loginOn, running else { throw MountFailure.verificationFailed }
+        guard SetupActions.installed, SetupActions.componentsPresent, loginOn, FUSEStartup.registered, running else { throw MountFailure.verificationFailed }
         try verifyInstall()
         try Driver.check(load:false)
         UserDefaults.standard.set(true,forKey:"SetupComplete")

@@ -15,7 +15,7 @@ import AppKit
                   let url = MacFUSEInstaller.embeddedImage,
                   (try? MacFUSEInstaller.check(url,size:6_476_618,digest:MacFUSEInstaller.imageDigest)) != nil,
                   (try? MountTable.read()) != nil else { exit(1) }
-            print("MacNTFS v1.0 Catalina • x86_64 • components OK • driver \(Driver.version ?? "-")")
+            print("MacNTFS v1.0.1 Catalina • x86_64 • components OK • driver \(Driver.version ?? "-")")
             if CommandLine.arguments.contains("--check-driver") {
                 do { try Driver.check(load:false) } catch { print(error); exit(2) }
             }
@@ -82,7 +82,7 @@ import AppKit
         pending = true
         defer { pending = false }
         let step = Setup.step
-        let title = "MacNTFS Catalina   •   v1.0"
+        let title = "MacNTFS Catalina   •   v1.0.1"
         let action = step.rawValue
         switch step {
         case .unsupported: _ = alert(title,action)
@@ -110,6 +110,13 @@ import AppKit
         case .verify:
             guard alert(title,"Sürücü imzası denetlendikten sonra macFUSE sistem uzantısı yüklenecek. macOS izin veya yeniden başlatma isteyebilir.",action) else { return }
             run({ try Driver.check(load:true) },then:wizard,failure:{ Setup.permissions(driver:true) })
+        case .boot:
+            guard alert(title,"Bir kez yönetici onayı verin. Her açılışta sistem görevi onaylı macFUSE sürücüsünü normal kullanıcı yetkileriyle yükler ve kapanır. Disk izinleri değişmez.",action) else { return }
+            run({
+                try SetupActions.verifyDestination()
+                try Driver.check(load:false)
+                try FUSEStartup.register()
+            },then:wizard,failure:{ Setup.permissions(driver:false) })
         case .daemon:
             guard alert(title,"Yönetici onayıyla kurulan hizmet her açılışta çalışır. Yalnızca seçtiğiniz harici NTFS bölümünün kimliğini ve sağlığını doğruladıktan sonra yazmayı açabilir.",action) else { return }
             run({
@@ -135,7 +142,7 @@ import AppKit
         monitor.refresh()
         let disks = volumes.filter { $0.visibleInDashboard }
         let count = disks.filter { $0.mountPath != nil }.count
-        item("MacNTFS Catalina   v1.0   •   \(count) NTFS bağlı")
+        item("MacNTFS Catalina   v1.0.1   •   \(count) NTFS bağlı")
         menu.addItem(.separator())
         if Setup.step != .ready {
             item("Kuruluma devam et…",#selector(wizard))

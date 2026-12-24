@@ -20,9 +20,9 @@ import DiskArbitration
         expect(!Driver.allowed("5.5.0",major:10),"unsupported driver")
         expect(Driver.allowed("5.5.0",major:15),"existing 5.5.0")
         expect(!Driver.allowed("4.10.1",major:10),"unknown version fails closed")
-        let config: [Setup.Step] = [.unsupported,.install,.login,.driver,.verify,.daemon,.finish,.ready]
+        let config: [Setup.Step] = [.unsupported,.install,.login,.driver,.verify,.boot,.daemon,.finish,.ready]
         for i in config.indices {
-            expect(Setup.next(supported:i>0,installed:i>1,consent:i>2,driver:i>3,loaded:i>4,helper:i>5,completed:i>6) == config[i],"setup gate \(i)")
+            expect(Setup.next(supported:i>0,installed:i>1,consent:i>2,driver:i>3,loaded:i>4,helper:i>6,completed:i>7,boot:i>5) == config[i],"setup gate \(i)")
         }
         expect(Setup.loginConfig["ProgramArguments"] as? [String] == ["/usr/bin/open","-g",WriteSetup.installedPath],"protected launch path")
         expect(Setup.loginConfig["RunAtLoad"] as? Bool == true,"automatic launch")
