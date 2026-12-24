@@ -7,9 +7,21 @@ final class WriteSetupTests: XCTestCase {
                        active: Bool = true, signed: Bool = true, installed: Bool = true, registered: Bool = true,
                        pending: Bool = false, result: MountOutcome? = MountOutcome(.waiting)) -> WriteSetup {
         WriteSetup.evaluate(backend: backend, version: version, active: active, signed: signed,
-                            protected: installed, registered: registered, pending: pending, reply: result)
+                            protected: installed, registered: registered, pending: pending, reply: result, bootRegistered: true)
     }
 
+    func testStartupJobAppliesOnlyToVFS() {
+        func check(_ backend: MacFUSEBackend, _ active: Bool, _ boot: Bool) -> WriteSetup {
+            WriteSetup.evaluate(backend:backend,version:"5.5.0",active:active,signed:true,
+                                protected:true,registered:true,pending:false,reply:MountOutcome(.waiting),bootRegistered:boot)
+        }
+        XCTAssertEqual(check(.vfs,true,false),.bootRegistration)
+        XCTAssertEqual(check(.vfs,true,true),.ready)
+        XCTAssertEqual(check(.vfs,false,true),.vfsApproval)
+        XCTAssertEqual(check(.fsKit,true,false),.ready)
+        XCTAssertEqual(check(.fsKit,false,true),.fsKitApproval)
+        XCTAssertFalse(WriteSetup.bootRegistration.complete)
+    }
     func testUnsupportedOSDoesNotSuggestAnInstaller() { XCTAssertEqual(state(nil,nil),.unsupported) }
     func testMissingDriverBeforeService() { XCTAssertEqual(state(.fsKit,nil,registered:false),.driverMissing) }
     func testWrongDriverNeverReportsReady() {
@@ -58,7 +70,7 @@ final class WriteSetupTests: XCTestCase {
             func flag(_ n:Int) -> Bool { mask & (1 << n) != 0 }
             let status = WriteSetup.evaluate(backend:.vfs,version:"5.5.0",active:flag(0),signed:flag(1),
                 protected:flag(2),registered:flag(3),pending:flag(4),reply:MountOutcome(.waiting),
-                completeBundle:flag(5),loginEnabled:flag(6),loginPending:flag(7))
+                completeBundle:flag(5),loginEnabled:flag(6),loginPending:flag(7),bootRegistered:true)
             XCTAssertEqual(status.complete,mask == 111, "Unexpected state for mask \(mask)")
         }
         XCTAssertEqual(state(result:MountOutcome(.failed,failure:.validationRequired)),.blocked)
