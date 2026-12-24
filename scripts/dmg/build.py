@@ -59,7 +59,7 @@ def layout(root):
 
 def verify(app,platform):
     info=plistlib.loads((app/'Contents/Info.plist').read_bytes())
-    assert (info['CFBundleIdentifier'],info['CFBundleShortVersionString'],info['CFBundleVersion'])==('org.macntfs.MacNTFS','1.0','10')
+    assert (info['CFBundleIdentifier'],info['CFBundleShortVersionString'],info['CFBundleVersion'])==('org.macntfs.MacNTFS','1.0.1','12')
     assert (app/'Contents/Resources'/info['CFBundleIconFile']).is_file()
     components = app/'Contents/Resources/Components'
     assert (components/'macFUSE-License.rtf').stat().st_size > 20000
@@ -83,7 +83,7 @@ def main():
     app=args.app.resolve(strict=True)
     out=args.dest.resolve()
     label=args.platform
-    name='MacNTFS v1.0 '+label
+    name='MacNTFS v1.0.1 '+label
     if out.exists() or (Path('/Volumes')/name).exists() or out.suffix!='.dmg':
         raise RuntimeError('Use a new .dmg path and unmount any previous image first')
     verify(app,label)

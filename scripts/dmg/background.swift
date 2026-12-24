@@ -28,7 +28,7 @@ for scale in [1,2] {
     text("ÇİFT TIKLAYIN",53,52,162,11,.bold,0x1258bc,true)
     text("Uygulamayı açın",40,268,188,14,.medium,0x465978,true)
     text("MacNTFS",272,30,195,32,.bold,0x11284b)
-    text("v1.0",425,43,56,15,.semibold,0x445d80)
+    text("v1.0.1",425,43,76,15,.semibold,0x445d80)
     card(515,36,148,30,15,0xdcecff)
     text(title,515,43,148,13,.semibold,0x124c9c,true)
     let steps=[("Kurulumu başlatın","Sihirbazda “Bu Mac’e Kur”u seçin."),

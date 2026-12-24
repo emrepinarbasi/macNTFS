@@ -1,4 +1,4 @@
-# MacNTFS v1.0 DMG üretimi
+# MacNTFS v1.0.1 DMG üretimi
 
 Buradaki betik, Xcode’dan Developer ID imzalı ve noter bileti eklenmiş uygulamayı girdi olarak alır. İmaj içinde yalnızca uygulama ve gizli Finder görünüm dosyaları yer alır. Her iki uygulama macFUSE 5.5.0’ın orijinal imajını ve lisansını Resources/Components içinde taşır. Bu paketler kişisel, ticari olmayan kullanım içindir. Yerel aygıtlara özel hizmetler dağıtılmaz. Betik yeni sertifika oluşturmaz, Apple’a dosya göndermez ve DMG’yi ayrıca imzalamaz.
 
@@ -26,8 +26,8 @@ Mac üzerinde normal kullanıcı olarak çalıştırın. İki paket için farkl�
 ~~~sh
 dir="$(mktemp -d)"
 python3 -m pip install --only-binary=:all: --no-deps --target "$dir" ds_store==1.3.1 mac_alias==2.2.2
-PYTHONPATH="$dir" python3 -B scripts/dmg/build.py "$UNIVERSAL_APP" MacNTFS-v1.0-Universal.dmg Universal
-PYTHONPATH="$dir" python3 -B scripts/dmg/build.py "$ARM64_APP" MacNTFS-v1.0-Apple-Silicon.dmg "Apple Silicon"
+PYTHONPATH="$dir" python3 -B scripts/dmg/build.py "$UNIVERSAL_APP" MacNTFS-v1.0.1-Universal.dmg Universal
+PYTHONPATH="$dir" python3 -B scripts/dmg/build.py "$ARM64_APP" MacNTFS-v1.0.1-Apple-Silicon.dmg "Apple Silicon"
 ~~~
 
 Betik salt okunur UDZO imajının bütünlüğünü kontrol eder, onu tekrar bağlar, kaynakla karşılaştırır ve içindeki uygulamanın mimarisini, imzasını, biletini, simgesini ve Finder yerleşimini denetler. Mevcut DMG’nin üzerine yazmaz.
